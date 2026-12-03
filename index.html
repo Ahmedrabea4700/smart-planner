@@ -152,6 +152,25 @@ footer{text-align:center;color:var(--mut);font-size:.8rem;margin:22px 0 6px}
       </div>
       <div style="color:var(--mut);margin-top:8px;font-size:.85rem">جلسات النهارده: <b id="pcnt">0</b></div>
     </div>
+    <div class="card" id="tmcard">
+      <h2>⏲️ مؤقت المهمة</h2>
+      <select id="tmtask" style="width:100%;margin-bottom:8px"><option value="">بدون مهمة محددة</option></select>
+      <div class="tm" id="ctm">30:00</div>
+      <div class="top-actions" style="justify-content:center;margin-top:6px">
+        <input type="number" id="cmin" min="1" max="600" value="30" style="width:80px;text-align:center"> <span style="align-self:center">دقيقة</span>
+      </div>
+      <div class="top-actions" style="justify-content:center">
+        <button data-q="15">15</button><button data-q="30">30</button><button data-q="45">45</button><button data-q="60">60</button><button data-q="90">90</button>
+      </div>
+      <div class="top-actions" style="justify-content:center">
+        <button class="pri" id="cgo">ابدأ</button><button id="cpause">إيقاف مؤقت</button><button id="crs">إعادة</button>
+      </div>
+      <div class="top-actions" style="justify-content:center">
+        <button id="csnd">🔊 اختار صوت المنبه</button><button id="ctest">جرّب الصوت</button><button id="cdef">الصوت الافتراضي</button>
+        <input type="file" id="cfile" accept="audio/*" hidden>
+      </div>
+      <div style="color:var(--mut);margin-top:8px;font-size:.8rem;text-align:center" id="csrc"></div>
+    </div>
     <div class="card">
       <h2>🗒️ ملاحظات سريعة</h2>
       <textarea id="notes" placeholder="أفكار، أرقام، لينكات..."></textarea>
@@ -231,6 +250,54 @@ $('#pgo').onclick=()=>{if(iv){clearInterval(iv);iv=null;$('#pgo').textContent='�
 $('#prs').onclick=()=>{clearInterval(iv);iv=null;left=1500;pt();$('#pgo').textContent='ابدأ'};
 $('#p5').onclick=()=>{clearInterval(iv);iv=null;left=300;pt();$('#pgo').textContent='ابدأ'};
 renderAll();tick();setInterval(tick,1000);
+
+// custom timer
+(function(){
+const $=q=>document.querySelector(q);
+let endAt=0,rem=30*60,tv=null,running=false,ring=null,custom=null,fileUrl=null;
+const fmt=x=>{x=Math.max(0,Math.ceil(x));const h=Math.floor(x/3600),m=Math.floor(x%3600/60),s=x%60;return (h?String(h).padStart(2,'0')+':':'')+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')};
+const show=x=>{$('#ctm').textContent=fmt(x);document.title=running?'⏲ '+fmt(x)+' · المخطط الذكي':'المخطط الذكي'};
+function fillTasks(){const sel=$('#tmtask'),v=sel.value;const d=(typeof day==='function')?day():{tasks:[]};sel.innerHTML='<option value="">بدون مهمة محددة</option>'+d.tasks.filter(t=>!t.done).map(t=>'<option>'+esc(t.t)+'</option>').join('');sel.value=v}
+fillTasks();setInterval(()=>{if(!running&&document.activeElement!==$('#tmtask'))fillTasks()},4000);
+// storage for custom sound (IndexedDB)
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('planner-snd',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onsuccess=()=>ok(r.result);r.onerror=no});
+async function dbGet(){try{const d=await idb();return await new Promise(ok=>{const q=d.transaction('s').objectStore('s').get('alarm');q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)})}catch(e){return null}}
+async function dbSet(b){try{const d=await idb();const t=d.transaction('s','readwrite');b?t.objectStore('s').put(b,'alarm'):t.objectStore('s').delete('alarm')}catch(e){}}
+async function pickSource(){
+ custom=await dbGet();
+ if(custom){fileUrl=URL.createObjectURL(custom);$('#csrc').textContent='الصوت الحالي: ملف اخترته ('+(custom.name||'صوت')+')';return}
+ try{const r=await fetch('alarm.mp3',{method:'HEAD'});if(r.ok){fileUrl='alarm.mp3';$('#csrc').textContent='الصوت الحالي: صوت المنبه الخاص بيك 🎵';return}}catch(e){}
+ fileUrl=null;$('#csrc').textContent='الصوت الحالي: صافرة افتراضية'}
+pickSource();
+let ac=null;
+function beep(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const t0=ac.currentTime;for(let i=0;i<6;i++){const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=i%2?880:1175;g.gain.setValueAtTime(.0001,t0+i*.35);g.gain.exponentialRampToValueAtTime(.4,t0+i*.35+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+i*.35+.3);o.connect(g);g.connect(ac.destination);o.start(t0+i*.35);o.stop(t0+i*.35+.32)}}catch(e){}}
+function play(loop){stopSound();if(fileUrl){ring=new Audio(fileUrl);ring.loop=false;ring.onended=()=>{if(alarmOn){alarmOn=false;$('#cgo').textContent='ابدأ';rem=(+$('#cmin').value||30)*60;show(rem)}};ring.play().catch(()=>beep());}else{beep();if(loop)ring={beepLoop:setInterval(beep,2400),pause(){clearInterval(this.beepLoop)}}}}
+function stopSound(){if(ring){try{ring.pause()}catch(e){}ring=null}}
+function unlock(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(e){}}
+function finish(){clearInterval(tv);running=false;rem=0;show(0);$('#cgo').textContent='ابدأ';
+ play(true);if(navigator.vibrate)navigator.vibrate([400,200,400,200,400]);
+ const name=$('#tmtask').value;toast('⏰ خلص الوقت'+(name?': '+name:''));
+ try{if('Notification' in window&&Notification.permission==='granted')new Notification('خلص الوقت ⏰',{body:name||'المؤقت انتهى'})}catch(e){}
+ $('#cgo').textContent='إيقاف المنبه';alarmOn=true}
+let alarmOn=false;
+function setMin(m){m=Math.min(600,Math.max(1,+m||1));$('#cmin').value=m;if(!running){rem=m*60;show(rem)}}
+function start(){unlock();if(alarmOn){stopSound();alarmOn=false;$('#cgo').textContent='ابدأ';rem=(+$('#cmin').value||30)*60;show(rem);return}
+ if(running)return;if(rem<=0)rem=(+$('#cmin').value||30)*60;
+ try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(e){}
+ endAt=Date.now()+rem*1000;running=true;$('#cgo').textContent='شغال...';
+ tv=setInterval(()=>{const r=(endAt-Date.now())/1000;if(r<=0)finish();else{rem=r;show(r)}},250);show(rem)}
+$('#cgo').onclick=start;
+$('#cpause').onclick=()=>{if(running){clearInterval(tv);running=false;rem=(endAt-Date.now())/1000;$('#cgo').textContent='كمّل';show(rem)}};
+$('#crs').onclick=()=>{clearInterval(tv);running=false;alarmOn=false;stopSound();$('#cgo').textContent='ابدأ';rem=(+$('#cmin').value||30)*60;show(rem)};
+$('#cmin').oninput=e=>setMin(e.target.value);
+document.querySelectorAll('#tmcard [data-q]').forEach(b=>b.onclick=()=>setMin(b.dataset.q));
+$('#csnd').onclick=()=>$('#cfile').click();
+$('#cfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;await dbSet(f);await pickSource();toast('اتحفظ الصوت ✔');play(false)};
+$('#ctest').onclick=()=>{unlock();play(false)};
+$('#cdef').onclick=async()=>{await dbSet(null);await pickSource();toast('رجع للصوت الافتراضي')};
+document.addEventListener('visibilitychange',()=>{if(running){const r=(endAt-Date.now())/1000;if(r<=0)finish();else show(r)}});
+show(rem);
+})();
 </script>
 </body>
 </html>

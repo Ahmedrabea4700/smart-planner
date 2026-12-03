@@ -266,7 +266,7 @@ async function dbSet(b){try{const d=await idb();const t=d.transaction('s','readw
 async function pickSource(){
  custom=await dbGet();
  if(custom){fileUrl=URL.createObjectURL(custom);$('#csrc').textContent='الصوت الحالي: ملف اخترته ('+(custom.name||'صوت')+')';return}
- try{const r=await fetch('alarm.mp3',{method:'HEAD'});if(r.ok){fileUrl='alarm.mp3';$('#csrc').textContent='الصوت الحالي: صوت المنبه الخاص بيك 🎵';return}}catch(e){}
+ try{const r=await fetch('alarm.b64.txt');if(r.ok){const b=(await r.text()).trim();if(b.length<100)throw 0;fileUrl='data:audio/mpeg;base64,'+b;$('#csrc').textContent='الصوت الحالي: صوت المنبه الخاص بيك 🎵';return}}catch(e){}
  fileUrl=null;$('#csrc').textContent='الصوت الحالي: صافرة افتراضية'}
 pickSource();
 let ac=null;
